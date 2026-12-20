@@ -6,16 +6,20 @@ from fastapi.responses import JSONResponse
 from app import __version__
 from app.api.routes import router
 from app.core.config import settings
+from app.core.rate_limit import RateLimitMiddleware, SlidingWindowRateLimiter
 
 app = FastAPI(title="SonaM.1", version=__version__,
               description="Independent AI Model Development & Research Platform")
+
+app.add_middleware(RateLimitMiddleware,
+                   limiter=SlidingWindowRateLimiter(settings.rate_limit_per_minute))
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=list(settings.cors_origins),
     allow_credentials=True,
-    allow_methods=["GET", "POST"],
-    allow_headers=["Authorization", "Content-Type", "x-sonam-user-id"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    allow_headers=["Authorization", "Content-Type", "x-sonam-user-id", "x-sonam-api-key"],
 )
 
 app.include_router(router)

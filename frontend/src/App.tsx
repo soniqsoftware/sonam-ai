@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   Activity, AudioLines, BookOpen, Bot, BrainCircuit, Boxes, Database, Eye, FlaskConical,
-  Gauge, KeyRound, LayoutDashboard, MessageSquare, Microscope, Settings as SettingsIcon,
+  Gauge, KeyRound, LayoutDashboard, MessageSquare, Microscope, Plus, Settings as SettingsIcon,
   Sparkles,
 } from "lucide-react";
 import { Badge, Button, Card, Input } from "./components/ui";
@@ -19,7 +19,7 @@ const NAV: { id: PageId; label: string; icon: React.ElementType; hint: string }[
   { id: "playground", label: "Model Playground", icon: FlaskConical, hint: "Try a registered model" },
   { id: "models", label: "Model Registry", icon: Boxes, hint: "Versions & adapters" },
   { id: "training", label: "Training Center", icon: BrainCircuit, hint: "LoRA / QLoRA jobs" },
-  { id: "datasets", label: "Dataset Manager", icon: Database, hint: "Validate JSONL data" },
+  { id: "datasets", label: "Dataset Manager", icon: Database, hint: "Validate + register JSONL data" },
   { id: "experiments", label: "Experiment Tracker", icon: Activity, hint: "Runs & metrics" },
   { id: "evaluation", label: "Evaluation Lab", icon: Gauge, hint: "Sinhala + English benchmarks" },
   { id: "research", label: "Research Workspace", icon: Microscope, hint: "Sources & notes" },
@@ -54,12 +54,100 @@ function StatCard({ label, value, note, good }: { label: string; value: string; 
   );
 }
 
+function FetchedList({ endpoint, title, empty }: { endpoint: string; title: string; empty: string }) {
+  const [items, setItems] = useState<any[] | null>(null);
+  useEffect(() => {
+    apiGet<any>(endpoint, true)
+      .then((r) => setItems(Array.isArray(r?.items) ? r.items : []))
+      .catch(() => setItems([]));
+  }, [endpoint]);
+  return (
+    <Card>
+      <p className="font-medium">{title}</p>
+      {items === null ? (
+        <p className="mt-2 text-sm text-zinc-500">Loading from {endpoint}…</p>
+      ) : items.length === 0 ? (
+        <p className="mt-2 text-sm text-zinc-500">{empty}</p>
+      ) : (
+        <ul className="mt-3 space-y-2">
+          {items.map((it, i) => (
+            <li key={it.id ?? i} className="flex flex-wrap items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-950/60 px-3 py-2 text-sm">
+              <span className="font-medium text-zinc-100">{it.name || it.title || it.benchmark || it.slug || it.id}</span>
+              {it.version && <Badge>v{it.version}</Badge>}
+              {it.status && <Badge>{it.status}</Badge>}
+              {it.language && <Badge>{it.language}</Badge>}
+              {it.base_model && <span className="text-xs text-zinc-500">base: {it.base_model}</span>}
+              {it.license && <span className="text-xs text-zinc-500">{it.license}</span>}
+              {it.revoked_at && <Badge className="border-red-900 bg-red-950 text-red-200">revoked</Badge>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+/* ----------------------------------- auth ----------------------------------- */
+
+function AuthForm() {
+  const [mode, setMode] = useState<"signin" | "signup" | "reset">("signin");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function submit() {
+    if (!supabase) { setMsg("Supabase env not set in this build."); return; }
+    setBusy(true); setMsg("");
+    try {
+      if (mode === "signin") {
+        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        setMsg(error ? error.message : "Signed in ✔");
+      } else if (mode === "signup") {
+        const { error } = await supabase.auth.signUp({
+          email, password,
+          options: { emailRedirectTo: `${window.location.origin}${window.location.pathname}` },
+        });
+        setMsg(error ? error.message : "Account created — check your email to confirm, then sign in.");
+      } else {
+        const { error } = await supabase.auth.resetPasswordForEmail(email, {
+          redirectTo: `${window.location.origin}${window.location.pathname}`,
+        });
+        setMsg(error ? error.message : "Password reset email sent (if the account exists).");
+      }
+    } finally { setBusy(false); }
+  }
+
+  const tab = (m: typeof mode, label: string) => (
+    <button type="button" onClick={() => { setMode(m); setMsg(""); }}
+      className={cn("flex-1 rounded-md px-2 py-1.5 text-xs font-medium",
+        mode === m ? "bg-indigo-500 text-white" : "text-zinc-400 hover:text-zinc-100")}>{label}</button>
+  );
+
+  return (
+    <div className="space-y-2">
+      <div className="flex rounded-lg bg-zinc-900 p-1">{tab("signin", "Sign in")}{tab("signup", "Sign up")}{tab("reset", "Reset")}</div>
+      <Input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" type="email" autoComplete="email" />
+      {mode !== "reset" && (
+        <Input value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" type="password"
+          autoComplete={mode === "signup" ? "new-password" : "current-password"}
+          onKeyDown={(e) => e.key === "Enter" && submit()} />
+      )}
+      <Button className="w-full" onClick={submit} disabled={busy || !email || (mode !== "reset" && !password)}>
+        {busy ? "Please wait…" : mode === "signin" ? "Sign in" : mode === "signup" ? "Create account" : "Send reset email"}
+      </Button>
+      {msg && <p className="text-xs leading-relaxed text-zinc-400">{msg}</p>}
+    </div>
+  );
+}
+
 /* ---------------------------------- pages ---------------------------------- */
 
 function Dashboard({ go }: { go: (p: PageId) => void }) {
   const [health, setHealth] = useState<any>(null);
   const [info, setInfo] = useState<any>(null);
   const [models, setModels] = useState<any>(null);
+  const [counts, setCounts] = useState<{ datasets: number | null; jobs: number | null }>({ datasets: null, jobs: null });
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -68,23 +156,35 @@ function Dashboard({ go }: { go: (p: PageId) => void }) {
         setHealth(await apiGet("/api/v1/system/health"));
         setInfo(await apiGet("/api/v1/system/info"));
         setModels(await apiGet("/api/v1/models"));
-      } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
-      }
+      } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+      try {
+        const [ds, tj] = await Promise.all([
+          apiGet<any>("/api/v1/datasets", true).catch(() => null),
+          apiGet<any>("/api/v1/training/jobs", true).catch(() => null),
+        ]);
+        setCounts({
+          datasets: ds ? (ds.items?.length ?? 0) : null,
+          jobs: tj ? (tj.items?.length ?? 0) : null,
+        });
+      } catch { /* counts stay null = unknown */ }
     })();
   }, []);
 
   return (
     <PageShell title="AI Research Studio" sub="Build. Train. Evaluate. Improve. — SonaM.1 v0.1.0">
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
         <StatCard label="Backend" value={health ? "Online" : "Offline"}
-          note={error ? "Start: uvicorn app.main:app --port 8000" : `Health check OK`} good={Boolean(health)} />
+          note={error ? "Start: uvicorn app.main:app --port 8000" : "Health check OK"} good={Boolean(health)} />
         <StatCard label="Supabase" value={info?.supabase_configured ? "Configured" : "Not configured"}
           note={info?.supabase_configured ? "DB/Auth linked to backend" : "Set SUPABASE_URL + keys on server"} good={info?.supabase_configured} />
         <StatCard label="Inference model" value={info?.model_configured ? "Configured" : "None yet"}
           note={info?.model_id ?? "Set SONAM_MODEL_ID on a GPU host"} good={info?.model_configured} />
         <StatCard label="Registered models" value={models ? String(models.items?.length ?? 0) : "—"}
           note="Live count from the registry API" good={(models?.items?.length ?? 0) > 0} />
+        <StatCard label="Your datasets" value={counts.datasets === null ? "—" : String(counts.datasets)}
+          note="Owner-scoped (sign in required)" good={(counts.datasets ?? 0) > 0} />
+        <StatCard label="Training jobs" value={counts.jobs === null ? "—" : String(counts.jobs)}
+          note="Colab/Kaggle runs registered here" good={(counts.jobs ?? 0) > 0} />
       </div>
       {error && <p className="mt-4 rounded-lg border border-amber-900 bg-amber-950/40 px-4 py-3 text-sm text-amber-200">Backend unreachable ({error}). The UI is running; data cards will fill in once the API is up.</p>}
       <h2 className="mt-8 text-sm font-semibold uppercase tracking-wider text-zinc-400">Dashboard modules</h2>
@@ -110,14 +210,14 @@ function Dashboard({ go }: { go: (p: PageId) => void }) {
 }
 
 type Msg = { role: "user" | "assistant" | "system"; content: string };
+const WELCOME: Msg[] = [{ role: "system", content: "Welcome to SonaM.1 Chat Studio. Send a message — replies come from the configured inference model, or an honest 503 error. History is saved when Supabase is configured on the backend." }];
 
 function ChatStudio() {
-  const [messages, setMessages] = useState<Msg[]>([
-    { role: "system", content: "Welcome to SonaM.1 Chat Studio. Send a message — replies come from the configured inference model, or an honest 503 error." },
-  ]);
+  const [messages, setMessages] = useState<Msg[]>(WELCOME);
   const [input, setInput] = useState("");
   const [temp, setTemp] = useState(0.7);
   const [busy, setBusy] = useState(false);
+  const [convId, setConvId] = useState<string | null>(null);
 
   async function send() {
     const text = input.trim();
@@ -125,7 +225,11 @@ function ChatStudio() {
     setMessages((m) => [...m, { role: "user", content: text }]);
     setInput(""); setBusy(true);
     try {
-      const res: any = await apiPost("/api/v1/chat", { message: text, temperature: temp, max_tokens: 512 });
+      const res: any = await apiPost("/api/v1/chat", {
+        message: text, temperature: temp, max_tokens: 512,
+        ...(convId ? { conversation_id: convId } : {}),
+      });
+      if (res.conversation_id) setConvId(res.conversation_id);
       setMessages((m) => [...m, { role: "assistant", content: String(res.reply ?? "") }]);
     } catch (e) {
       setMessages((m) => [...m, { role: "system", content: `⚠️ ${e instanceof Error ? e.message : e}` }]);
@@ -135,6 +239,12 @@ function ChatStudio() {
   return (
     <PageShell title="AI Chat Studio" sub="Streaming lands with the GPU host (Phase 5); errors are shown, never hidden.">
       <Card className="flex h-[62vh] flex-col p-0">
+        <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-2">
+          <span className="text-xs text-zinc-500">{convId ? `Conversation ${convId.slice(0, 8)}… (saved)` : "New conversation (not saved yet)"}</span>
+          <Button variant="outline" className="px-2.5 py-1 text-xs" onClick={() => { setMessages(WELCOME); setConvId(null); }}>
+            <Plus className="h-3.5 w-3.5" /> New chat
+          </Button>
+        </div>
         <div className="scroll-thin flex-1 space-y-3 overflow-y-auto p-4">
           {messages.map((m, i) => (
             <div key={i} className={cn("max-w-[85%] whitespace-pre-wrap rounded-2xl px-4 py-3 text-sm",
@@ -168,9 +278,9 @@ function TrainingCenter() {
   const [result, setResult] = useState<string>("");
   const set = (k: string, v: any) => setForm((f) => ({ ...f, [k]: v }));
 
-  async function validate() {
+  async function call(path: string) {
     try {
-      const res: any = await apiPost("/api/v1/training/configs/validate", form);
+      const res: any = await apiPost(path, path.includes("jobs") ? { config: form } : form);
       setResult(JSON.stringify(res, null, 2));
     } catch (e) { setResult(`Error: ${e instanceof Error ? e.message : e}`); }
   }
@@ -179,7 +289,7 @@ function TrainingCenter() {
       <div className="mt-1.5 normal-case tracking-normal">{el}</div></label>
   );
   return (
-    <PageShell title="Training Center" sub="Configure LoRA/QLoRA, validate, then run the Colab/Kaggle notebook. Arena cannot remote-control notebook sessions.">
+    <PageShell title="Training Center" sub="Configure LoRA/QLoRA, validate, queue the job record, then run the Colab/Kaggle notebook. Arena cannot remote-control notebook sessions.">
       <div className="grid gap-6 lg:grid-cols-2">
         <Card className="space-y-4">
           {field("Base model (HF id)", <Input value={form.base_model} onChange={(e) => set("base_model", e.target.value)} placeholder="org/small-licensed-model" />)}
@@ -199,16 +309,21 @@ function TrainingCenter() {
                 onChange={(e) => set(k, Number(e.target.value))} placeholder={label} aria-label={label} />
             ))}
           </div>
-          <Button onClick={validate} className="w-full">Validate configuration</Button>
+          <div className="flex gap-2">
+            <Button onClick={() => call("/api/v1/training/configs/validate")} className="flex-1">Validate configuration</Button>
+            <Button variant="secondary" onClick={() => call("/api/v1/training/jobs")} className="flex-1">Queue job record</Button>
+          </div>
+          <p className="text-xs text-zinc-500">“Queue job record” writes a real `training_jobs` row (needs Supabase on the backend + sign-in). The notebook then syncs its result with an API key.</p>
         </Card>
         <div className="space-y-4">
           <Card>
             <p className="text-sm font-medium">Next steps (real workflow)</p>
             <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-zinc-400">
-              <li>Validate a dataset in Dataset Manager.</li>
+              <li>Validate + register a dataset in Dataset Manager.</li>
+              <li>Queue the job here and copy its id.</li>
               <li>Open <code className="text-zinc-200">notebooks/colab/04_lora_training.ipynb</code> on a GPU runtime.</li>
-              <li>Run, download adapter, publish to Hugging Face Hub.</li>
-              <li>Register the version + evaluation via the API/DB.</li>
+              <li>Run <code className="text-zinc-200">scripts/register_training_result.py</code> with an API key from API Management.</li>
+              <li>Publish adapter to Hugging Face Hub; register version + evaluation.</li>
             </ol>
           </Card>
           {result && <pre className="scroll-thin max-h-80 overflow-auto rounded-2xl border border-zinc-800 bg-zinc-950 p-4 text-xs text-emerald-200">{result}</pre>}
@@ -227,13 +342,28 @@ function DatasetManager() {
   const [text, setText] = useState(SAMPLE_JSONL);
   const [report, setReport] = useState<any>(null);
   const [error, setError] = useState("");
+  const [dsName, setDsName] = useState("si-en-sample-v1");
+  const [dsLicense, setDsLicense] = useState("");
+  const [regMsg, setRegMsg] = useState("");
+
   async function validate() {
-    setError(""); setReport(null);
+    setError(""); setReport(null); setRegMsg("");
     try { setReport(await apiPost("/api/v1/datasets/validate", { name: "pasted-dataset.jsonl", jsonl_text: text })); }
     catch (e) { setError(e instanceof Error ? e.message : String(e)); }
   }
+  async function register() {
+    setRegMsg("");
+    try {
+      const row: any = await apiPost("/api/v1/datasets", {
+        name: dsName, format: "jsonl", license: dsLicense || null,
+        language: Object.keys(report.languages ?? {}).join("+") || null,
+        row_count: report.valid_rows, stats: report,
+      });
+      setRegMsg(`Registered ✔ id=${row.id}`);
+    } catch (e) { setRegMsg(`Error: ${e instanceof Error ? e.message : e}`); }
+  }
   return (
-    <PageShell title="Dataset Manager" sub="Paste JSONL with instruction/output fields. Validation runs on the real backend (dedup, language, errors).">
+    <PageShell title="Dataset Manager" sub="Paste JSONL (instruction/output). Validate first — then register its metadata in Supabase. File upload to Storage is the next step.">
       <Card>
         <textarea value={text} onChange={(e) => setText(e.target.value)} rows={8}
           className="scroll-thin w-full rounded-lg border border-zinc-700 bg-zinc-950 p-3 font-mono text-xs text-zinc-100 focus:border-indigo-400 focus:outline-none" />
@@ -243,31 +373,84 @@ function DatasetManager() {
         </div>
         {error && <p className="mt-3 text-sm text-red-300">{error}</p>}
         {report && (
-          <div className="mt-4 grid gap-3 sm:grid-cols-4">
-            <StatCard label="Valid rows" value={String(report.valid_rows)} note={`of ${report.total_rows} total`} good />
-            <StatCard label="Invalid" value={String(report.invalid_rows)} note={`${report.duplicates_removed} duplicates`} />
-            <StatCard label="Sinhala (si)" value={String(report.languages?.si ?? 0)} note="Script-based detection" good={(report.languages?.si ?? 0) > 0} />
-            <StatCard label="English (en)" value={String(report.languages?.en ?? 0)} note="Script-based detection" good={(report.languages?.en ?? 0) > 0} />
-            {report.errors?.length > 0 && <pre className="rounded-xl bg-zinc-950 p-3 text-xs text-amber-200 sm:col-span-4">{report.errors.join("\n")}</pre>}
-          </div>
+          <>
+            <div className="mt-4 grid gap-3 sm:grid-cols-4">
+              <StatCard label="Valid rows" value={String(report.valid_rows)} note={`of ${report.total_rows} total`} good />
+              <StatCard label="Invalid" value={String(report.invalid_rows)} note={`${report.duplicates_removed} duplicates`} />
+              <StatCard label="Sinhala (si)" value={String(report.languages?.si ?? 0)} note="Script-based detection" good={(report.languages?.si ?? 0) > 0} />
+              <StatCard label="English (en)" value={String(report.languages?.en ?? 0)} note="Script-based detection" good={(report.languages?.en ?? 0) > 0} />
+              {report.errors?.length > 0 && <pre className="rounded-xl bg-zinc-950 p-3 text-xs text-amber-200 sm:col-span-4">{report.errors.join("\n")}</pre>}
+            </div>
+            <div className="mt-4 flex flex-wrap items-end gap-2 border-t border-zinc-800 pt-4">
+              <label className="text-xs text-zinc-500">Dataset name<Input className="mt-1" value={dsName} onChange={(e) => setDsName(e.target.value)} /></label>
+              <label className="text-xs text-zinc-500">License<Input className="mt-1" value={dsLicense} onChange={(e) => setDsLicense(e.target.value)} placeholder="e.g. MIT / CC-BY-4.0" /></label>
+              <Button variant="secondary" onClick={register} disabled={!report.valid_rows}>Register metadata</Button>
+              {regMsg && <span className="text-sm text-zinc-300">{regMsg}</span>}
+            </div>
+          </>
         )}
       </Card>
     </PageShell>
   );
 }
 
-function SimpleList({ title, items, empty }: { title: string; items: any[]; empty: string }) {
+function ApiKeysPanel() {
+  const [name, setName] = useState("colab-sync");
+  const [created, setCreated] = useState<any>(null);
+  const [items, setItems] = useState<any[]>([]);
+  const [msg, setMsg] = useState("");
+
+  async function load() {
+    try { const r: any = await apiGet("/api/v1/api-keys", true); setItems(r.items ?? []); }
+    catch { setItems([]); }
+  }
+  useEffect(() => { load(); }, []);
+  async function create() {
+    setMsg(""); setCreated(null);
+    try {
+      const row: any = await apiPost("/api/v1/api-keys", { name, scopes: ["training:write"] });
+      setCreated(row); load();
+    } catch (e) { setMsg(`Error: ${e instanceof Error ? e.message : e}`); }
+  }
+  async function revoke(id: string) {
+    try {
+      const res = await fetch(`${(import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "")}/api/v1/api-keys/${id}`,
+        { method: "DELETE", headers: { "Content-Type": "application/json",
+            ...(supabase ? {} : {}) } });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      load();
+    } catch (e) { setMsg(`Revoke failed (${e instanceof Error ? e.message : e}) — sign-in session needed; use the API directly if this persists.`); }
+  }
   return (
-    <Card>
-      <p className="font-medium">{title}</p>
-      {items.length === 0 ? <p className="mt-2 text-sm text-zinc-500">{empty}</p> : (
-        <ul className="mt-2 space-y-2">{items.map((it, i) => <li key={i} className="text-sm text-zinc-300">{JSON.stringify(it)}</li>)}</ul>
+    <Card className="space-y-3">
+      <p className="font-medium">Server API keys (for Colab/Kaggle sync)</p>
+      <p className="text-sm text-zinc-400">Created keys are shown **once** — only their SHA-256 hash is stored. Use one in notebook secrets (`SONAM_API_KEY`), never in code or git.</p>
+      <div className="flex gap-2">
+        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Key name" />
+        <Button onClick={create} variant="secondary">Create key</Button>
+      </div>
+      {created && (
+        <div className="rounded-lg border border-amber-900 bg-amber-950/40 p-3 text-xs">
+          <p className="text-amber-200">Copy now — shown once:</p>
+          <p className="mt-1 break-all font-mono text-emerald-200">{created.api_key}</p>
+        </div>
       )}
+      {msg && <p className="text-sm text-red-300">{msg}</p>}
+      <ul className="space-y-2">
+        {items.map((k) => (
+          <li key={k.id} className="flex items-center justify-between rounded-lg border border-zinc-800 bg-zinc-950/60 px-3 py-2 text-sm">
+            <span>{k.name} <span className="text-xs text-zinc-500">created {String(k.created_at ?? "").slice(0, 10)}</span>
+              {k.revoked_at && <Badge className="ml-2 border-red-900 bg-red-950 text-red-200">revoked</Badge>}</span>
+            {!k.revoked_at && <Button variant="ghost" className="px-2 py-1 text-xs text-red-300" onClick={() => revoke(k.id)}>Revoke</Button>}
+          </li>
+        ))}
+      </ul>
+      {items.length === 0 && <p className="text-sm text-zinc-500">No keys listed (sign in, and backend Supabase must be configured).</p>}
     </Card>
   );
 }
 
-function PhasePage({ page }: { page: PageId }) {
+function PhasePage({ page, go }: { page: PageId; go: (p: PageId) => void }) {
   const [tools, setTools] = useState<any[]>([]);
   const [keyInput, setKeyInput] = useState("");
   const [keyHash, setKeyHash] = useState("");
@@ -281,30 +464,44 @@ function PhasePage({ page }: { page: PageId }) {
   }
 
   const content: Record<string, React.ReactNode> = {
-    playground: <SimpleList title="Model Playground" items={[]} empty="No model is loaded yet. Pick a licensed base model, set SONAM_MODEL_ID on the backend host, then chat here / in Chat Studio." />,
-    models: <SimpleList title="Model Registry" items={[]} empty="Registry table `models` is live in Supabase with RLS. Rows appear here once a version is registered after a real training run — no placeholder rows are inserted." />,
-    experiments: <SimpleList title="Experiments" items={[]} empty="No experiments recorded yet. Training runs from Colab/Kaggle are registered via /api/v1 (Phase 5 wiring)." />,
+    playground: (
+      <div className="space-y-4">
+        <FetchedList endpoint="/api/v1/models" title="Registered models" empty="No model registered yet. After a LoRA run, its version appears here and can be used from Chat Studio." />
+        <Button onClick={() => go("chat")}>Open Chat Studio</Button>
+      </div>),
+    models: <FetchedList endpoint="/api/v1/models" title="Model Registry" empty="Registry table `models` is live in Supabase with RLS. Rows appear here once a version is registered after a real training run — no placeholder rows are inserted." />,
+    experiments: <FetchedList endpoint="/api/v1/experiments" title="Experiments" empty="No experiments recorded yet. Training runs from Colab/Kaggle are registered via /api/v1 (Phase 5 wiring)." />,
     evaluation: (
       <div className="space-y-4">
-        <SimpleList title="Evaluation results" items={[]} empty="No evaluations recorded yet. Baseline set: ai/benchmarks/baseline_si_en.jsonl (si + en prompts)." />
+        <FetchedList endpoint="/api/v1/evaluations" title="Evaluation results" empty="No evaluations recorded yet. Baseline set: ai/benchmarks/baseline_si_en.jsonl (si + en prompts)." />
         <Card><p className="text-sm text-zinc-400">Metrics planned: task accuracy/keyword scores, perplexity where meaningful, latency, memory, hallucination spot-checks — published only with reproducible evidence.</p></Card>
       </div>),
     research: <Card><p className="text-sm text-zinc-400">Workflow: collect sources → organise in Knowledge Base (Phase 10) → cite in chat/research notes. RAG knowledge is kept separate from model weights.</p></Card>,
-    knowledge: <SimpleList title="Knowledge Base (RAG)" items={[]} empty="Phase 10: documents will be chunked and indexed (FAISS first, pgvector later). Nothing is indexed yet — this page does not fake retrieval." />,
+    knowledge: <FetchedList endpoint="/api/v1/documents" title="Knowledge Base (RAG)" empty="Phase 10: documents will be chunked and indexed (FAISS first, pgvector later). Nothing is indexed yet — this page does not fake retrieval." />,
     vision: <Card><p className="text-sm text-zinc-400">Phase 11: a compatible vision model is integrated as a separate adapter with its own evaluation. It is not claimed as a base-model ability.</p></Card>,
     audio: <Card><p className="text-sm text-zinc-400">Phase 11: speech-to-text / text-to-speech adapters, evaluated separately (e.g. Sinhala ASR accuracy).</p></Card>,
-    agent: <SimpleList title="Declared agent tools" items={tools} empty="Loading tools from /api/v1/agents/tools… Destructive tools will require explicit confirmation." />,
-    api: (
-      <Card className="space-y-3">
-        <p className="text-sm text-zinc-400">API keys are stored as SHA-256 hashes only. Try the hashing the backend uses — the plaintext never leaves this page, and the hash is what belongs in the <code className="text-zinc-200">api_keys</code> table.</p>
-        <div className="flex gap-2"><Input value={keyInput} onChange={(e) => setKeyInput(e.target.value)} placeholder="Type a test API key…" /><Button onClick={hashKey} variant="secondary">Hash it</Button></div>
-        {keyHash && <p className="break-all rounded-lg bg-zinc-950 p-3 font-mono text-xs text-emerald-200">{keyHash}</p>}
+    agent: (
+      <Card>
+        <p className="font-medium">Declared agent tools</p>
+        {tools.length === 0 ? <p className="mt-2 text-sm text-zinc-500">Loading tools from /api/v1/agents/tools…</p> :
+          <ul className="mt-2 space-y-2">{tools.map((t) => (
+            <li key={t.name} className="text-sm text-zinc-300"><b className="text-zinc-100">{t.name}</b> — {t.description} {t.destructive ? <Badge className="border-red-900 bg-red-950 text-red-200">destructive: confirmation required</Badge> : <Badge>safe</Badge>}</li>))}
+          </ul>}
       </Card>),
+    api: (
+      <div className="space-y-4">
+        <ApiKeysPanel />
+        <Card className="space-y-3">
+          <p className="text-sm text-zinc-400">How hashing works (client-side demo of the same SHA-256 the backend stores):</p>
+          <div className="flex gap-2"><Input value={keyInput} onChange={(e) => setKeyInput(e.target.value)} placeholder="Type a test API key…" /><Button onClick={hashKey} variant="secondary">Hash it</Button></div>
+          {keyHash && <p className="break-all rounded-lg bg-zinc-950 p-3 font-mono text-xs text-emerald-200">{keyHash}</p>}
+        </Card>
+      </div>),
     settings: (
       <Card className="space-y-2 text-sm text-zinc-300">
         <p>Supabase (frontend): {supabaseConfigured ? <Badge className="border-emerald-800 bg-emerald-950 text-emerald-200">configured (publishable key)</Badge> : <Badge>env not set in this build</Badge>}</p>
         <p>API base: <code className="text-zinc-100">{import.meta.env.VITE_API_BASE_URL || "(dev proxy → backend :8000)"}</code></p>
-        <p className="text-zinc-500">Security: service_role key and tokens never go in frontend code. See SECURITY.md. Rotate any token that was ever shared in chat.</p>
+        <p className="text-zinc-500">Security: service_role key and tokens never go in frontend code. See SECURITY.md. Rotate any token that was ever shared in chat. Deploy checklist: docs/DEPLOYMENT.md.</p>
       </Card>),
     dashboard: null, chat: null, training: null, datasets: null,
   };
@@ -320,30 +517,25 @@ function PhasePage({ page }: { page: PageId }) {
 
 export default function App() {
   const [page, setPage] = useState<PageId>("dashboard");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
   const [userEmail, setUserEmail] = useState<string | null>(null);
-  const [authMsg, setAuthMsg] = useState("");
+  const [mobileAuthOpen, setMobileAuthOpen] = useState(false);
 
   useEffect(() => {
     if (!supabase) return;
     supabase.auth.getSession().then(({ data }) => setUserEmail(data.session?.user?.email ?? null));
-    const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => setUserEmail(s?.user?.email ?? null));
+    const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => {
+      setUserEmail(s?.user?.email ?? null);
+      if (s?.user) setMobileAuthOpen(false);
+    });
     return () => sub.subscription.unsubscribe();
   }, []);
-
-  async function signIn() {
-    if (!supabase) return;
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    setAuthMsg(error ? error.message : "Signed in ✔");
-  }
 
   const render = () => {
     if (page === "dashboard") return <Dashboard go={setPage} />;
     if (page === "chat") return <ChatStudio />;
     if (page === "training") return <TrainingCenter />;
     if (page === "datasets") return <DatasetManager />;
-    return <PhasePage page={page} />;
+    return <PhasePage page={page} go={setPage} />;
   };
 
   return (
@@ -372,15 +564,7 @@ export default function App() {
                 <p className="truncate text-zinc-300">{userEmail}</p>
                 <Button variant="outline" className="w-full" onClick={() => supabase?.auth.signOut()}>Sign out</Button>
               </div>
-            ) : (
-              <div className="space-y-2">
-                <Input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" type="email" />
-                <Input value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" type="password"
-                  onKeyDown={(e) => e.key === "Enter" && signIn()} />
-                <Button className="w-full" onClick={signIn}>Sign in</Button>
-                {authMsg && <p className="text-xs text-zinc-400">{authMsg}</p>}
-              </div>
-            )
+            ) : <AuthForm />
           ) : (
             <p className="px-1 text-xs leading-relaxed text-zinc-500">Supabase env not set in this build — backend dev mode. Set VITE_SUPABASE_URL + publishable key for real login.</p>
           )}
@@ -392,7 +576,18 @@ export default function App() {
           <div className="flex items-center gap-2 px-4 py-3">
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-500 font-bold">S</span>
             <p className="font-semibold">SonaM.1</p><Badge>Prototype</Badge>
+            <span className="flex-1" />
+            {supabaseConfigured && (
+              userEmail ? (
+                <button className="max-w-[40vw] truncate rounded-lg bg-zinc-800 px-3 py-1.5 text-xs" onClick={() => supabase?.auth.signOut()}>{userEmail} · Sign out</button>
+              ) : (
+                <button className="rounded-lg bg-indigo-500 px-3 py-1.5 text-xs font-medium text-white" onClick={() => setMobileAuthOpen((v) => !v)}>Log in / Sign up</button>
+              )
+            )}
           </div>
+          {mobileAuthOpen && !userEmail && (
+            <div className="border-t border-zinc-800 px-4 py-3"><AuthForm /></div>
+          )}
           <nav className="scroll-thin flex gap-1 overflow-x-auto px-3 pb-3">
             {NAV.map((n) => (
               <button key={n.id} onClick={() => setPage(n.id)}

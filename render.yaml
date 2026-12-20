@@ -1,0 +1,25 @@
+# Render Blueprint for the SonaM.1 API (optional deploy path — see docs/DEPLOYMENT.md)
+# Free-plan limits change over time; check Render's current free tier before relying on it.
+services:
+  - type: web
+    name: sonam-api
+    runtime: python
+    region: singapore
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/v1/system/health
+    envVars:
+      - key: SONAM_ENV
+        value: production
+      - key: SONAM_CORS_ORIGINS
+        value: https://soniqsoftware.github.io
+      - key: SUPABASE_URL
+        sync: false  # set in Render dashboard (Secret)
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false  # Secret — server only, never commit
+      - key: SUPABASE_JWT_SECRET
+        sync: false  # only needed for legacy HS256 projects; JWKS is used when SUPABASE_URL set
+      - key: SONAM_RATE_LIMIT_PER_MINUTE
+        value: "60"
