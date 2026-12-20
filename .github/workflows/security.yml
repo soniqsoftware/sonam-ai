@@ -1,6 +1,9 @@
 name: Security
-on: [push, pull_request, schedule]
-  # schedule note: add cron below if desired
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "0 6 * * 1"
 permissions:
   contents: read
 jobs:
