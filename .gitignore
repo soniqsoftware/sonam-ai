@@ -1,0 +1,40 @@
+# secrets — never commit
+.env
+.env.*
+!.env.example
+!**/.env.example
+*.pem
+*.key
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# node
+node_modules/
+dist/
+build/
+.vite/
+coverage/
+
+# AI artifacts — use Hugging Face Hub / Storage, never git
+*.bin
+*.safetensors
+*.pt
+*.pth
+*.ckpt
+adapters/
+checkpoints/
+data/raw/
+data/private/
+
+# os / misc
+.DS_Store
+Thumbs.db
+*.log
+
+*.tsbuildinfo

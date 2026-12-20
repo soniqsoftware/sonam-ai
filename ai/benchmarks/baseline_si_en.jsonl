@@ -1,0 +1,4 @@
+{"id": "en-001", "language": "en", "prompt": "Explain photosynthesis in two sentences.", "expected_keywords": ["light", "energy"]}
+{"id": "si-001", "language": "si", "prompt": "ප්‍රකාශ සංස්ලේෂණය පහසුවෙන් පැහැදිලි කරන්න.", "expected_keywords": ["ආලෝකය", "ශක්තිය"]}
+{"id": "en-002", "language": "en", "prompt": "Write a Python function to reverse a string.", "expected_keywords": ["def", "return"]}
+{"id": "si-002", "language": "si", "prompt": "ශ්‍රී ලංකාවේ අගනුවර කුමක්ද?", "expected_keywords": ["කොළඹ", "ශ්‍රී ජයවර්ධනපුර"]}

@@ -1,0 +1,19 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: ui-sans-system, system-ui, "Segoe UI", Roboto, "Noto Sans Sinhala", sans-serif;
+}
+
+html, body, #root { height: 100%; }
+body {
+  background: #09090b;
+  color: #fafafa;
+  font-family: var(--font-sans);
+  background-image:
+    radial-gradient(60rem 30rem at 80% -10%, rgba(99, 102, 241, 0.14), transparent 60%),
+    radial-gradient(50rem 26rem at -10% 110%, rgba(16, 185, 129, 0.08), transparent 60%);
+  background-attachment: fixed;
+}
+::selection { background: rgba(99, 102, 241, 0.45); }
+.scroll-thin::-webkit-scrollbar { width: 6px; }
+.scroll-thin::-webkit-scrollbar-thumb { background: #3f3f46; border-radius: 999px; }

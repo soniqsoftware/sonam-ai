@@ -1,0 +1,7 @@
+{
+  "model_id": "REPLACE_WITH_A_SMALL_LICENSED_MODEL",
+  "license": "VERIFY_BEFORE_USE",
+  "commercial_use_allowed": false,
+  "context_length": 2048,
+  "notes": "Choose a small open-weight model that fits free GPU memory (Colab/Kaggle). Record the exact license text/URL here and in the model registry before any release."
+}

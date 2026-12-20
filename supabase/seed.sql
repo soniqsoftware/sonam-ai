@@ -1,0 +1,6 @@
+-- SonaM.1 seed — intentionally empty of fake production data.
+-- Add a public model-registry row only after a real model+evaluation exists.
+-- Example (run manually, replace values):
+-- insert into public.models (name, slug, description, base_model, license, is_public)
+-- values ('SonaM.1 Core', 'sonam-1-core', 'First fine-tuned release', '<base-model-id>', '<license>', true)
+-- on conflict (slug) do nothing;
